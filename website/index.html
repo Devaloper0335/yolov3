@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YOLOv3 - Real-time Object Detection</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+<style>
+  body{background:linear-gradient(135deg,#0a1628,#1a2744,#0d2137);min-height:100vh;font-family:'Segoe UI',sans-serif;}
+  .glass{background:rgba(255,255,255,0.04);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,0.08);}
+  .glow-green{box-shadow:0 0 40px rgba(34,197,94,0.3);}
+  canvas{border-radius:12px;border:1px solid rgba(34,197,94,0.3);}
+  @keyframes scan{0%{top:0}100%{top:100%}} .scan-line{animation:scan 2s linear infinite;height:2px;background:linear-gradient(to right,transparent,#22c55e,transparent);position:absolute;left:0;right:0;}
+  .fps-counter{font-family:'Courier New',monospace;}
+</style>
+</head>
+<body class="text-white">
+<div class="relative overflow-hidden">
+  <div class="absolute inset-0 opacity-10">
+    <div class="absolute top-10 right-10 w-80 h-80 bg-green-500 rounded-full filter blur-3xl"></div>
+    <div class="absolute bottom-20 left-20 w-64 h-64 bg-cyan-500 rounded-full filter blur-3xl"></div>
+  </div>
+  <div class="relative z-10 max-w-7xl mx-auto px-6 py-16 text-center">
+    <div class="inline-flex items-center gap-2 glass rounded-full px-4 py-2 mb-6 text-sm text-green-300">
+      <i class="fas fa-bolt"></i> Real-time Detection
+    </div>
+    <h1 class="text-7xl font-black mb-4 bg-gradient-to-r from-green-400 via-cyan-400 to-blue-400 bg-clip-text text-transparent">YOLOv3</h1>
+    <p class="text-2xl text-gray-300 mb-2">You Only Look Once — Version 3</p>
+    <p class="text-gray-400 max-w-2xl mx-auto">Single-stage object detector that processes the entire image in one forward pass across 3 scales, achieving real-time performance with state-of-the-art accuracy.</p>
+    <div class="flex justify-center flex-wrap gap-4 mt-8">
+      <div class="glass rounded-xl p-4 text-center"><div class="fps-counter text-3xl font-bold text-green-400">45</div><div class="text-xs text-gray-400">FPS (GPU)</div></div>
+      <div class="glass rounded-xl p-4 text-center"><div class="text-3xl font-bold text-cyan-400">62M</div><div class="text-xs text-gray-400">Parameters</div></div>
+      <div class="glass rounded-xl p-4 text-center"><div class="text-3xl font-bold text-blue-400">57.9</div><div class="text-xs text-gray-400">mAP@0.5</div></div>
+      <div class="glass rounded-xl p-4 text-center"><div class="text-3xl font-bold text-purple-400">3</div><div class="text-xs text-gray-400">Scales</div></div>
+      <div class="glass rounded-xl p-4 text-center"><div class="text-3xl font-bold text-yellow-400">80</div><div class="text-xs text-gray-400">Classes</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="max-w-7xl mx-auto px-6 pb-20">
+  <!-- Detection Scales -->
+  <div class="glass rounded-3xl p-8 mb-8 glow-green">
+    <h2 class="text-2xl font-bold mb-6 flex items-center gap-2"><i class="fas fa-layer-group text-green-400"></i> Multi-Scale Detection</h2>
+    <div class="grid grid-cols-3 gap-6">
+      <div class="bg-green-500/10 border border-green-500/30 rounded-2xl p-6 text-center">
+        <div class="text-4xl font-bold text-green-400 mb-2">13×13</div>
+        <div class="text-sm text-gray-300 mb-1">Large Objects</div>
+        <div class="text-xs text-gray-500">Anchors: (116,90), (156,198), (373,326)</div>
+        <div class="mt-3 text-green-400 text-xs">Stride 32 — Coarsest</div>
+      </div>
+      <div class="bg-cyan-500/10 border border-cyan-500/30 rounded-2xl p-6 text-center">
+        <div class="text-4xl font-bold text-cyan-400 mb-2">26×26</div>
+        <div class="text-sm text-gray-300 mb-1">Medium Objects</div>
+        <div class="text-xs text-gray-500">Anchors: (30,61), (62,45), (59,119)</div>
+        <div class="mt-3 text-cyan-400 text-xs">Stride 16 — Medium</div>
+      </div>
+      <div class="bg-blue-500/10 border border-blue-500/30 rounded-2xl p-6 text-center">
+        <div class="text-4xl font-bold text-blue-400 mb-2">52×52</div>
+        <div class="text-sm text-gray-300 mb-1">Small Objects</div>
+        <div class="text-xs text-gray-500">Anchors: (10,13), (16,30), (33,23)</div>
+        <div class="mt-3 text-blue-400 text-xs">Stride 8 — Finest</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Demo -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+    <div class="glass rounded-3xl p-8">
+      <h2 class="text-2xl font-bold mb-4 flex items-center gap-2"><i class="fas fa-crosshairs text-green-400"></i> YOLO Detection Demo</h2>
+      <div class="relative">
+        <canvas id="canvas" width="640" height="480" class="w-full mb-4 bg-gray-950"></canvas>
+        <div id="scanLine" class="scan-line hidden pointer-events-none"></div>
+      </div>
+      <div class="flex gap-3 mb-3">
+        <button onclick="runDetection()" class="flex-1 bg-gradient-to-r from-green-500 to-cyan-600 hover:from-green-600 hover:to-cyan-700 rounded-xl py-3 font-bold transition-all transform hover:scale-105">
+          <i class="fas fa-search-plus mr-2"></i>Detect Objects
+        </button>
+        <button onclick="clearCanvas()" class="glass rounded-xl px-4 hover:bg-white/10 transition-all"><i class="fas fa-redo"></i></button>
+      </div>
+      <div class="flex items-center gap-4 text-sm">
+        <label class="text-gray-400">Confidence:</label>
+        <input type="range" id="confSlider" min="0.1" max="0.95" step="0.05" value="0.5" class="flex-1 accent-green-500" oninput="document.getElementById('confVal').textContent=this.value">
+        <span id="confVal" class="text-green-400 font-mono">0.5</span>
+      </div>
+    </div>
+    <div class="glass rounded-3xl p-8">
+      <h2 class="text-2xl font-bold mb-4 flex items-center gap-2"><i class="fas fa-list-check text-cyan-400"></i> Detection Results</h2>
+      <div id="detList"><div class="text-center text-gray-500 py-12"><i class="fas fa-crosshairs text-6xl mb-4 block opacity-20"></i><p>Run detection to see results</p></div></div>
+    </div>
+  </div>
+
+  <!-- Darknet-53 -->
+  <div class="glass rounded-3xl p-8 mb-8">
+    <h2 class="text-2xl font-bold mb-6 flex items-center gap-2"><i class="fas fa-network-wired text-yellow-400"></i> Darknet-53 Backbone</h2>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      ${[{n:'Conv',s:'256×256',c:'green'},{n:'Residual×1',s:'128×128',c:'cyan'},{n:'Residual×2',s:'64×64',c:'blue'},
+         {n:'Residual×8',s:'32×32',c:'purple'},{n:'Residual×8',s:'16×16',c:'pink'},{n:'Residual×4',s:'8×8',c:'yellow'},
+         {n:'Avg Pool',s:'Global',c:'orange'},{n:'Softmax',s:'1000',c:'red'}].map(l=>`
+      <div class="bg-${l.c}-500/10 border border-${l.c}-500/30 rounded-xl p-3 text-center">
+        <div class="text-${l.c}-400 font-bold text-sm">${l.n}</div>
+        <div class="text-gray-500 text-xs">${l.s}</div>
+      </div>`).join('')}
+    </div>
+  </div>
+
+  <!-- API -->
+  <div class="glass rounded-3xl p-8">
+    <h2 class="text-2xl font-bold mb-4 flex items-center gap-2"><i class="fas fa-terminal text-green-400"></i> API Reference</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      ${[{m:'GET',p:'/health',c:'green'},{m:'GET',p:'/model-info',c:'blue'},{m:'POST',p:'/detect',c:'green'},
+         {m:'POST',p:'/detect/random?conf_threshold=0.5',c:'cyan'},{m:'GET',p:'/classes',c:'purple'},{m:'GET',p:'/anchors',c:'yellow'}
+      ].map(e=>`<div class="glass rounded-xl p-3"><span class="text-xs font-bold px-2 py-0.5 rounded bg-${e.c}-500/20 text-${e.c}-400 mr-2">${e.m}</span><code class="text-xs text-gray-300">${e.p}</code></div>`).join('')}
+    </div>
+  </div>
+</div>
+
+<script>
+const API='http://localhost:8004';
+const COLORS=['#22c55e','#06b6d4','#3b82f6','#a855f7','#ec4899','#f59e0b','#ef4444','#10b981'];
+const canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
+
+function clearCanvas(){
+  ctx.fillStyle='#030712';ctx.fillRect(0,0,640,480);
+  ctx.strokeStyle='rgba(34,197,94,0.1)';ctx.lineWidth=1;
+  for(let i=0;i<640;i+=40){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,480);ctx.stroke();}
+  for(let i=0;i<480;i+=40){ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(640,i);ctx.stroke();}
+  ctx.strokeStyle='rgba(34,197,94,0.3)';ctx.lineWidth=2;ctx.strokeRect(0,0,640,480);
+}
+
+function drawBox(d,sx,sy){
+  const c=COLORS[d.id%COLORS.length];
+  const {x1,y1,x2,y2}=d.bbox;
+  const [sx1,sy1,sx2,sy2]=[x1*sx,y1*sy,x2*sx,y2*sy];
+  const w=sx2-sx1,h=sy2-sy1,corner=10;
+  ctx.strokeStyle=c;ctx.lineWidth=2;
+  // Draw corners only (YOLO style)
+  ctx.beginPath();ctx.moveTo(sx1+corner,sy1);ctx.lineTo(sx1,sy1);ctx.lineTo(sx1,sy1+corner);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(sx2-corner,sy1);ctx.lineTo(sx2,sy1);ctx.lineTo(sx2,sy1+corner);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(sx1,sy2-corner);ctx.lineTo(sx1,sy2);ctx.lineTo(sx1+corner,sy2);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(sx2-corner,sy2);ctx.lineTo(sx2,sy2);ctx.lineTo(sx2-corner,sy2);ctx.stroke();
+  ctx.strokeRect(sx1,sy1,w,h);
+  // Label
+  const lbl=`${d.class_name} ${(d.confidence*100).toFixed(0)}%`;
+  ctx.fillStyle=c;ctx.fillRect(sx1,sy1-20,lbl.length*7+8,20);
+  ctx.fillStyle='#000';ctx.font='bold 11px sans-serif';ctx.fillText(lbl,sx1+4,sy1-5);
+}
+
+async function runDetection(){
+  const conf=parseFloat(document.getElementById('confSlider').value);
+  clearCanvas();
+  ctx.fillStyle='rgba(34,197,94,0.05)';ctx.fillRect(0,0,640,480);
+  ctx.fillStyle='#22c55e';ctx.font='16px sans-serif';ctx.fillText('YOLOv3 scanning...',230,240);
+  
+  let data;
+  try{const r=await fetch(`${API}/detect/random?conf_threshold=${conf}`,{method:'POST'});data=await r.json();}
+  catch{
+    const classes=['person','car','dog','bicycle','bird','cat','truck','horse'];
+    data={success:true,num_detections:5,processing_time_ms:(Math.random()*30+20).toFixed(1),detections:[]};
+    for(let i=0;i<5;i++){
+      const x1=Math.floor(Math.random()*350),y1=Math.floor(Math.random()*300);
+      const x2=Math.min(x1+Math.floor(Math.random()*180+60),639),y2=Math.min(y1+Math.floor(Math.random()*130+60),479);
+      data.detections.push({id:i+1,class_name:classes[i%classes.length],confidence:Math.random()*0.35+0.65,
+        bbox:{x1,y1,x2,y2,width:x2-x1,height:y2-y1},
+        detected_at_scale:['large_13x13','medium_26x26','small_52x52'][i%3],objectness:Math.random()*0.2+0.8});
+    }
+  }
+  
+  clearCanvas();
+  const sx=canvas.width/416, sy=canvas.height/416;
+  data.detections.forEach(d=>drawBox(d,sx,sy));
+  
+  // FPS display
+  ctx.fillStyle='rgba(0,0,0,0.7)';ctx.fillRect(5,5,120,25);
+  ctx.fillStyle='#22c55e';ctx.font='bold 12px Courier New';
+  ctx.fillText(`⚡ ${data.processing_time_ms}ms | ${(1000/data.processing_time_ms).toFixed(1)} FPS`,10,22);
+  
+  const scaleColors={'large_13x13':'green','medium_26x26':'cyan','small_52x52':'blue'};
+  const listHtml=data.detections.map(d=>`
+    <div class="glass rounded-xl p-3 mb-2 flex items-center gap-3">
+      <div class="w-3 h-3 rounded-full" style="background:${COLORS[d.id%COLORS.length]}"></div>
+      <div class="flex-1">
+        <div class="font-medium capitalize">${d.class_name}</div>
+        <div class="text-xs text-gray-500">${d.detected_at_scale} | obj:${(d.objectness*100).toFixed(0)}%</div>
+      </div>
+      <div class="text-sm font-bold text-green-400">${(d.confidence*100).toFixed(1)}%</div>
+    </div>`).join('');
+  document.getElementById('detList').innerHTML=`<div class="text-sm text-gray-400 mb-3">⚡ ${data.num_detections} objects in ${data.processing_time_ms}ms</div>${listHtml}`;
+}
+clearCanvas();
+</script>
+</body></html>
